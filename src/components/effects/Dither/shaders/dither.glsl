@@ -9,6 +9,8 @@ uniform float pixelSizeRatio;
 uniform float grayscaleOnly;
 uniform float shade;
 uniform vec3 shadeColor;
+uniform float shadeFloor;
+uniform float shadeContrast;
 
 /**
  * Ordered dithering matrix lookup
@@ -77,9 +79,10 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
       return;
     }
 
-    // Any cloud gets a light tint, deeper with density. Puffs denser than
-    // their surroundings are pushed darker still, so each one reads as a
-    // shape whether it's in the thin upper layer or the dense bank below.
+    // Any cloud gets a tint of at least shadeFloor, deeper with density. Puffs
+    // denser than their surroundings are pushed darker by shadeContrast, so
+    // each one reads as a shape whether it's in the thin upper layer or the
+    // dense bank below.
     float cloud = smoothstep(0.0, 0.05, baseColor.r);
     vec2 spread = vec2(20.0) / resolution;
     float surroundings = (
@@ -89,12 +92,12 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
       texture2D(inputBuffer, pixelatedUV - vec2(0.0, spread.y)).r
     ) / 4.0;
     float depth = clamp(
-      smoothstep(0.1, 0.9, baseColor.r) + (baseColor.r - surroundings) * 3.0,
+      smoothstep(0.1, 0.9, baseColor.r) + (baseColor.r - surroundings) * shadeContrast,
       0.0,
       1.0
     );
     // Fade back to white along the bottom so the hero meets the page cleanly
-    float amount = cloud * mix(0.25, 1.0, depth) * smoothstep(0.05, 0.3, uv.y) * shade;
+    float amount = cloud * mix(shadeFloor, 1.0, depth) * smoothstep(0.05, 0.3, uv.y) * shade;
     outputColor = vec4(mix(vec3(1.0), shadeColor, amount), 1.0);
     return;
   }

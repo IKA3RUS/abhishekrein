@@ -17,6 +17,10 @@ interface DitherEffectOptions {
   grayscaleOnly?: boolean;
   shade?: number;
   shadeColor?: THREE.ColorRepresentation;
+  /** Least tint on any cloud in shaded mode */
+  shadeFloor?: number;
+  /** Extra tint on puffs denser than their surroundings in shaded mode */
+  shadeContrast?: number;
 }
 
 /**
@@ -43,6 +47,8 @@ class DitherEffect extends Effect {
     grayscaleOnly = false,
     shade = 0,
     shadeColor = "#000000",
+    shadeFloor = 0.25,
+    shadeContrast = 3,
   }: DitherEffectOptions = {}) {
     // Initialize uniforms with default values
     const uniforms = new Map<
@@ -59,6 +65,8 @@ class DitherEffect extends Effect {
       ["grayscaleOnly", new THREE.Uniform(grayscaleOnly ? 1 : 0)],
       ["shade", new THREE.Uniform(shade)],
       ["shadeColor", new THREE.Uniform(new THREE.Color(shadeColor))],
+      ["shadeFloor", new THREE.Uniform(shadeFloor)],
+      ["shadeContrast", new THREE.Uniform(shadeContrast)],
     ]);
 
     super("DitheringEffect", ditherShader, {

@@ -35,7 +35,7 @@ import {
 
 import { CloudSegmentMaterial } from "./CloudSegmentMaterial";
 import type { CloudCut } from "./hooks/useCloudCut";
-import { CLOUD_URL, eddyAt, gustAt } from "./utils";
+import { CLOUD_URL, CUMULUS_GRID, CUMULUS_URL, eddyAt, gustAt } from "./utils";
 
 extend({ CloudSegmentMaterial });
 
@@ -76,6 +76,8 @@ type Segment = {
   lift: number;
   /** Opacity factor near the wrap edges */
   edge: number;
+  /** Atlas tile drawn as cumulus */
+  tile: number;
   /** Distance to the camera, for depth sorting */
   dist: number;
   /** Instance matrix for the current frame */
@@ -91,6 +93,8 @@ export type CloudsProps = ThreeElements["group"] & {
   turbulence?: number;
   /** Target that receives the removed cloud each frame, for CloudBeams */
   openings?: WebGLRenderTarget;
+  /** Draws upright and lit cumulus sprites */
+  cumulus?: boolean;
 };
 
 export type CloudProps = Omit<ThreeElements["group"], "ref"> & {
@@ -110,6 +114,8 @@ export type CloudProps = Omit<ThreeElements["group"], "ref"> & {
   opacity?: number;
   /** Drift speed along x in local units per second. Default: 0 */
   wind?: number;
+  /** Spaces the segments evenly along x at similar sizes. Default: false */
+  even?: boolean;
 };
 
 const parentMatrix = new Matrix4();
@@ -193,13 +199,15 @@ export function Clouds({
   gust = 0,
   turbulence = 0,
   openings,
+  cumulus = false,
   ...props
 }: CloudsProps) {
   const meshRef = useRef<InstancedMesh>(null);
   const segments = useRef<Segment[]>([]);
   // Per-instance opacity. Its length is the instanced mesh's capacity.
   const [opacities] = useState(() => new Float32Array(200).fill(1));
-  const texture = useTexture(CLOUD_URL);
+  const [tiles] = useState(() => new Float32Array(opacities.length));
+  const texture = useTexture(cumulus ? CUMULUS_URL : CLOUD_URL);
 
   useFrame((state, delta) => {
     const mesh = meshRef.current;
@@ -217,11 +225,15 @@ export function Clouds({
         advanceDrift(segment, translation, t, delta, gust, turbulence);
       }
 
-      // Faces the camera and spins slowly about the view axis
+      // Faces the camera. Puffs spin slowly about the view axis, while cumulus
+      // only sway, which keeps their lit side up.
       segment.rotation += delta * segment.rotationFactor;
+      const angle = cumulus
+        ? Math.sin(segment.rotation) * 0.07
+        : segment.rotation;
       rotation
         .copy(cameraQuaternion)
-        .multiply(spin.setFromAxisAngle(viewAxis, segment.rotation));
+        .multiply(spin.setFromAxisAngle(viewAxis, angle));
       // Breathes by 0.5 units around its size at load. A wider swing packs
       // the puffs into a flat band at its peak and thins them out at its low.
       scale.multiplyScalar(
@@ -238,7 +250,9 @@ export function Clouds({
     // Draws back to front, since instances have no inherent order
     segments.current.sort((a, b) => b.dist - a.dist);
     const opacity = mesh.geometry.attributes.cloudOpacity as BufferAttribute;
+    const tile = mesh.geometry.attributes.cloudTile as BufferAttribute;
     segments.current.forEach((segment, index) => {
+      tile.setX(index, cumulus ? segment.tile : 0);
       const near = segment.dist < segment.fade - 1;
       opacity.setX(
         index,
@@ -249,6 +263,7 @@ export function Clouds({
       mesh.setMatrixAt(index, segment.matrix);
     });
     opacity.needsUpdate = true;
+    tile.needsUpdate = true;
     mesh.instanceMatrix.needsUpdate = true;
 
     const material = mesh.material as CloudSegmentMaterial;
@@ -270,6 +285,9 @@ export function Clouds({
     mesh.instanceMatrix.addUpdateRange(0, count * 16);
     opacity.clearUpdateRanges();
     opacity.addUpdateRange(0, count);
+    const tile = mesh.geometry.attributes.cloudTile as BufferAttribute;
+    tile.clearUpdateRanges();
+    tile.addUpdateRange(0, count);
   });
 
   const image = texture.image as { width?: number; height?: number };
@@ -292,8 +310,18 @@ export function Clouds({
               attach="attributes-cloudOpacity"
               args={[opacities, 1]}
             />
+            <instancedBufferAttribute
+              usage={DynamicDrawUsage}
+              attach="attributes-cloudTile"
+              args={[tiles, 1]}
+            />
           </planeGeometry>
-          <cloudSegmentMaterial map={texture} transparent depthWrite={false} />
+          <cloudSegmentMaterial
+            map={texture}
+            atlasGrid={cumulus ? CUMULUS_GRID : 1}
+            transparent
+            depthWrite={false}
+          />
         </instancedMesh>
       </SegmentsContext.Provider>
     </group>
@@ -310,6 +338,7 @@ export function Cloud({
   fade = 10,
   opacity = 1,
   wind = 0,
+  even = false,
   ...props
 }: CloudProps) {
   const parent = useContext(SegmentsContext);
@@ -336,6 +365,7 @@ export function Cloud({
           windOffset: 0,
           lift: 0,
           edge: 1,
+          tile: 0,
           dist: 0,
           matrix: new Matrix4(),
         }),
@@ -351,7 +381,8 @@ export function Cloud({
       return x - Math.floor(x);
     }
 
-    for (const segment of segments) {
+    for (const [index, segment] of segments.entries()) {
+      segment.tile = (seed + index) % CUMULUS_GRID ** 2;
       segment.speed = speed;
       segment.opacity = opacity;
       segment.fade = fade;
@@ -373,8 +404,15 @@ export function Cloud({
       if (y === largest) reach += y / segment.bounds.y;
       if (z === largest) reach += z / segment.bounds.z;
       segment.volume = Math.max(0.25, reach) * volume;
+
+      if (even) {
+        // One slot along x per segment jittered within it
+        segment.position.x =
+          (((index + random()) / segments.length) * 2 - 1) * segment.bounds.x;
+        segment.volume = (0.65 + random() * 0.7) * volume;
+      }
     }
-  }, [segments, seed, bounds, volume, speed, fade, opacity, wind]);
+  }, [segments, seed, bounds, volume, speed, fade, opacity, wind, even]);
 
   useLayoutEffect(() => {
     parent.current = [...parent.current, ...segments];

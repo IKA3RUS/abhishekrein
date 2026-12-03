@@ -130,7 +130,7 @@ function CameraRig() {
 
 function FloatingClouds({ sunPosition }: { sunPosition: THREE.Vector2 }) {
   const { unclampedWidth, height } = useWorldBounds();
-  const cutRef = useCloudCut();
+  const cutRef = useCloudCut({ radius: 0.016 });
   const reducedMotion = useReducedMotion();
 
   // Quarter-size buffer of the cut-away cloud, for the beams
@@ -144,6 +144,9 @@ function FloatingClouds({ sunPosition }: { sunPosition: THREE.Vector2 }) {
   const riseRef = useRef<THREE.Group>(null);
   const riseStart = useRef<number | null>(null);
 
+  // Half-width of the cloud bank past the edges of the view
+  const bankWidth = Math.max(11, unclampedWidth / 2 + 4);
+
   useFrame(({ clock }) => {
     if (!riseRef.current) return;
     const t = clock.elapsedTime;
@@ -156,40 +159,73 @@ function FloatingClouds({ sunPosition }: { sunPosition: THREE.Vector2 }) {
 
   return (
     <>
-      <Clouds
-        ref={riseRef}
-        cutRef={cutRef}
-        gust={reducedMotion ? 0 : 0.6}
-        turbulence={reducedMotion ? 0 : 1}
-        openings={openings}
-      >
-        <group position-y={height * 0.1}>
-          <group position-y={-3}>
+      <group ref={riseRef}>
+        {/* Thin haze around the bank */}
+        <Clouds cutRef={cutRef} turbulence={reducedMotion ? 0 : 0.5}>
+          <group position-y={height * 0.1}>
             <Cloud
               seed={15}
-              segments={30}
+              segments={24}
               // Deep on z for parallax
-              bounds={[10, 1, 2.5]}
+              bounds={[bankWidth, 0.8, 2.5]}
               volume={5}
               speed={0.1}
-              opacity={0.25}
+              opacity={0.3}
               fade={10}
-              wind={reducedMotion ? 0 : 0.12}
+              position={[0, -2.6, -1]}
+              wind={reducedMotion ? 0 : 0.06}
             />
           </group>
-          <Cloud
-            seed={47}
-            segments={40}
-            bounds={[Math.max(20, unclampedWidth + 4), 2, 2]}
-            volume={10}
-            speed={0.01}
-            fade={8}
-            position={[0, -5, 0]}
-            // Slower near the ground
-            wind={reducedMotion ? 0 : 0.05}
-          />
-        </group>
-      </Clouds>
+        </Clouds>
+        <Clouds
+          cutRef={cutRef}
+          gust={reducedMotion ? 0 : 0.6}
+          turbulence={reducedMotion ? 0 : 0.5}
+          openings={openings}
+          cumulus
+        >
+          <group position-y={height * 0.1}>
+            {/* Distant heads rising behind the bank */}
+            <Cloud
+              seed={21}
+              segments={9}
+              bounds={[12, 0.7, 1.5]}
+              volume={2.6}
+              speed={0.1}
+              opacity={0.6}
+              fade={3}
+              position={[0, -2.3, -1]}
+              wind={reducedMotion ? 0 : 0.06}
+              even
+            />
+            <Cloud
+              seed={47}
+              segments={26}
+              bounds={[bankWidth, 0.45, 1]}
+              volume={3.6}
+              speed={0.01}
+              fade={3}
+              position={[0, -3.5, -0.5]}
+              wind={reducedMotion ? 0 : 0.04}
+              even
+            />
+            {/* Fills the foot of the bank */}
+            <Cloud
+              seed={1}
+              segments={22}
+              bounds={[bankWidth, 0.35, 0.8]}
+              volume={4.2}
+              speed={0.01}
+              opacity={0.95}
+              fade={3}
+              position={[0, -4.9, 0]}
+              // Slower near the ground
+              wind={reducedMotion ? 0 : 0.025}
+              even
+            />
+          </group>
+        </Clouds>
+      </group>
       <CloudBeams
         openings={openings.texture}
         cutRef={cutRef}
@@ -426,7 +462,9 @@ function HeroScene({
             pixelSizeRatio={DITHER_BLOCK}
             grayscaleOnly
             shade={1}
-            shadeColor="#dcd6d2"
+            shadeColor="#8f96e8"
+            shadeFloor={0}
+            shadeContrast={0}
           />
         </EffectComposer>
         <BlockResolution composerRef={composerRef} />

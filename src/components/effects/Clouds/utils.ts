@@ -1,8 +1,11 @@
 import type { Vector3 } from "three";
 
-// Free of runtime imports, so the home route can import CLOUD_URL to preload
-// the texture without pulling in three
+// Free of runtime imports, so the home route can import the URLs to preload
+// the textures without pulling in three
 export const CLOUD_URL = "/images/home/cloud.webp";
+// Lit cumulus sprites in a CUMULUS_GRID x CUMULUS_GRID atlas
+export const CUMULUS_URL = "/images/home/cumulus.webp";
+export const CUMULUS_GRID = 2;
 
 // Stream function of the eddy field as a sum of plane waves. The velocity is
 // its curl, so the flow neither gathers nor spreads the segments.

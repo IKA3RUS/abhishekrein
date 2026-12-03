@@ -19,14 +19,19 @@ function createEmptyCutMap() {
 const emptyCutMap = createEmptyCutMap();
 
 /**
- * MeshBasicMaterial with per-instance opacity, erosion by the cut field, and
+ * MeshBasicMaterial with per-instance opacity and atlas tile, erosion by the cut field, and
  * an openings pass that draws the eroded alpha instead.
  */
 export class CloudSegmentMaterial extends MeshBasicMaterial {
   cloudUniforms = {
     cutMap: { value: emptyCutMap as Texture },
     openingsPass: { value: 0 },
+    atlasGrid: { value: 1 },
   };
+
+  set atlasGrid(value: number) {
+    this.cloudUniforms.atlasGrid.value = value;
+  }
 
   setCutMap(texture: Texture | undefined) {
     this.cloudUniforms.cutMap.value = texture ?? emptyCutMap;

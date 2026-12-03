@@ -6,7 +6,7 @@ import { Footer } from "@/components/layout/Footer";
 import { Header, HeaderAction, HeaderLogo } from "@/components/layout/Header";
 
 // Not the Clouds index, which pulls in three
-import { CLOUD_URL } from "@/components/effects/Clouds/utils";
+import { CLOUD_URL, CUMULUS_URL } from "@/components/effects/Clouds/utils";
 
 import { useOverscrollColor } from "@/hooks/useOverscrollColor";
 
@@ -14,17 +14,15 @@ import { Hero } from "./-components/Hero";
 import { Work } from "./-components/Work";
 
 export const Route = createFileRoute("/(home)/")({
-  // Clouds' texture, fetched with the page rather than after hydration; the
+  // Clouds' textures, fetched with the page rather than after hydration; the
   // preloader holds until the clouds show. crossOrigin matches three's loader.
   head: () => ({
-    links: [
-      {
-        rel: "preload",
-        as: "image",
-        href: CLOUD_URL,
-        crossOrigin: "anonymous",
-      },
-    ],
+    links: [CUMULUS_URL, CLOUD_URL].map((href) => ({
+      rel: "preload",
+      as: "image",
+      href,
+      crossOrigin: "anonymous",
+    })),
   }),
   component: App,
 });
