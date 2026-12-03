@@ -1,0 +1,19 @@
+.cloud-wash {
+  mask-image: url("./assets/cloud-wash-mask.webp");
+  mask-size: 64rem 24rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cloud-wash {
+    animation: cloud-wash-drift 280s ease-in-out -140s infinite alternate;
+  }
+}
+
+@keyframes cloud-wash-drift {
+  from {
+    mask-position: -18.75rem 0;
+  }
+  to {
+    mask-position: 18.75rem 0;
+  }
+}

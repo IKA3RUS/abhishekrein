@@ -14,6 +14,7 @@ import {
 import { EmailButton } from "@/components/composites/EmailButton";
 
 import { AnimatedTypographyBeams } from "@/components/effects/AnimatedTypographyBeams";
+import { CloudWash } from "@/components/effects/CloudWash";
 
 import AscentFallIka3rusMicrographic from "@/assets/home/ascent-fall-ika3rus.svg?react";
 
@@ -59,14 +60,16 @@ function Hero() {
         </ClientOnly>
       </div>
       <div className="absolute inset-x-0 top-0 flex h-dvh flex-col items-center justify-center">
-        <AnimatedTypographyBeams className="relative flex w-full flex-col items-center justify-center overflow-x-clip md:flex-row">
-          <span className="z-1 translate-y-1/3 typography-display-4 text-neutral-11 transition-[font-size] md:-translate-y-1/2 xl:typography-display-3">
-            abhishek
-          </span>
-          <span className="z-1 bg-violet-3/0 typography-display-4 text-neutral-11 xl:typography-display-3">
-            rein
-          </span>
-        </AnimatedTypographyBeams>
+        <CloudWash className="w-full">
+          <AnimatedTypographyBeams className="relative flex w-full flex-col items-center justify-center overflow-x-clip md:flex-row">
+            <span className="z-1 translate-y-1/3 typography-display-4 text-neutral-11 transition-[font-size] md:-translate-y-1/2 xl:typography-display-3">
+              abhishek
+            </span>
+            <span className="z-1 bg-violet-3/0 typography-display-4 text-neutral-11 xl:typography-display-3">
+              rein
+            </span>
+          </AnimatedTypographyBeams>
+        </CloudWash>
         <div className="z-1 flex flex-col gap-0 typography-text-2 text-neutral-11 transition-[margin-left,gap] md:-ml-34 md:gap-4 md:typography-text-1">
           <div className="relative z-1 w-full">
             <p>creates human-centered eye candy</p>
