@@ -78,8 +78,10 @@ type Segment = {
   edge: number;
   /** Atlas tile drawn as cumulus */
   tile: number;
-  /** Distance to the camera, for depth sorting */
+  /** Distance to the camera, for the near fade */
   dist: number;
+  /** Depth along the view axis for sorting */
+  depth: number;
   /** Instance matrix for the current frame */
   matrix: Matrix4;
 };
@@ -95,6 +97,8 @@ export type CloudsProps = ThreeElements["group"] & {
   openings?: WebGLRenderTarget;
   /** Draws upright and lit cumulus sprites */
   cumulus?: boolean;
+  /** Draw order of the instanced mesh. Default: 0 */
+  order?: number;
 };
 
 export type CloudProps = Omit<ThreeElements["group"], "ref"> & {
@@ -126,6 +130,7 @@ const cameraPosition = new Vector3();
 const cameraQuaternion = new Quaternion();
 const offset = new Vector3();
 const flow = new Vector3();
+const forward = new Vector3();
 const spin = new Quaternion();
 const viewAxis = new Vector3(0, 0, 1);
 const clearColor = new Color();
@@ -200,6 +205,7 @@ export function Clouds({
   turbulence = 0,
   openings,
   cumulus = false,
+  order = 0,
   ...props
 }: CloudsProps) {
   const meshRef = useRef<InstancedMesh>(null);
@@ -215,6 +221,7 @@ export function Clouds({
     const t = state.clock.elapsedTime;
     parentMatrix.copy(mesh.matrixWorld).invert();
     state.camera.matrixWorld.decompose(cameraPosition, cameraQuaternion, scale);
+    forward.set(0, 0, -1).applyQuaternion(cameraQuaternion);
 
     for (const segment of segments.current) {
       const flowing = segment.wind !== 0 || turbulence !== 0;
@@ -245,20 +252,22 @@ export function Clouds({
         .compose(translation, rotation, scale)
         .premultiply(parentMatrix);
       segment.dist = translation.distanceTo(cameraPosition);
+      segment.depth = offset
+        .subVectors(translation, cameraPosition)
+        .dot(forward);
     }
 
-    // Draws back to front, since instances have no inherent order
-    segments.current.sort((a, b) => b.dist - a.dist);
+    // Draws back to front. Sorted by depth.
+    segments.current.sort((a, b) => b.depth - a.depth);
     const opacity = mesh.geometry.attributes.cloudOpacity as BufferAttribute;
     const tile = mesh.geometry.attributes.cloudTile as BufferAttribute;
     segments.current.forEach((segment, index) => {
       tile.setX(index, cumulus ? segment.tile : 0);
-      const near = segment.dist < segment.fade - 1;
       opacity.setX(
         index,
         segment.opacity *
           segment.edge *
-          (near ? segment.dist / segment.fade : 1),
+          Math.min(segment.dist / segment.fade, 1),
       );
       mesh.setMatrixAt(index, segment.matrix);
     });
@@ -301,6 +310,7 @@ export function Clouds({
         {children}
         <instancedMesh
           ref={meshRef}
+          renderOrder={order}
           matrixAutoUpdate={false}
           args={[undefined, undefined, opacities.length]}
         >
@@ -367,6 +377,7 @@ export function Cloud({
           edge: 1,
           tile: 0,
           dist: 0,
+          depth: 0,
           matrix: new Matrix4(),
         }),
       ),

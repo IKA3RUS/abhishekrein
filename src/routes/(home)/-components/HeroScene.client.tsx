@@ -17,6 +17,7 @@ import {
 } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { EffectComposer } from "@react-three/postprocessing";
+import type { MotionValue } from "motion/react";
 import type { EffectComposer as Composer } from "postprocessing";
 import * as THREE from "three";
 
@@ -26,13 +27,12 @@ import {
   Clouds,
   useCloudCut,
 } from "@/components/effects/Clouds";
-import { Dither } from "@/components/effects/Dither";
+import { DitherEffect } from "@/components/effects/Dither";
 
 import { useBreakpointValue } from "@/hooks/useBreakpointValue";
 import { useInView } from "@/hooks/useInView";
 import { usePointer } from "@/hooks/usePointer";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
-import { useViewportPosition } from "@/hooks/useViewportPosition";
 import { useWorldBounds } from "@/hooks/useWorldBounds";
 import { cn } from "@/lib/cn";
 
@@ -42,77 +42,78 @@ const MAX_FPS = 60;
 // Size in px of the blocks the Dither pass samples the scene in
 const DITHER_BLOCK = 4;
 
-// Raises the scene and fades it to white as the hero scrolls
-function DiveRig({
-  section,
-  worldRef,
-  whiteoutRef,
-  coveredRef,
-}: {
-  section: RefObject<HTMLElement | null>;
-  worldRef: RefObject<THREE.Group | null>;
-  whiteoutRef: RefObject<HTMLDivElement | null>;
-  // True while the whiteout covers the scene
-  coveredRef: RefObject<boolean>;
+type ScrollProps = {
+  // Progress through the pinned scroll of the hero
+  progress: MotionValue<number>;
+};
+
+// Raises its children as the hero scrolls
+function Climb({
+  progress,
+  from,
+  to,
+  z = 0,
+  children,
+}: ScrollProps & {
+  from: number;
+  to: number;
+  z?: number;
+  children: React.ReactNode;
 }) {
+  const ref = useRef<THREE.Group>(null);
   const reducedMotion = useReducedMotion();
-  const progress = useRef(0);
-  const sectionRect = useViewportPosition(section);
 
-  useFrame((_, delta) => {
-    const rect = sectionRect.current;
-    if (!rect || !worldRef.current) return;
+  useFrame(() => {
+    if (!ref.current) return;
+    const p = reducedMotion ? 0 : progress.get();
+    // Done by 0.75, and starts quickly to stay ahead of the Work section
+    const climbed = 1 - Math.pow(1 - Math.min(p / 0.75, 1), 1.3);
+    ref.current.position.y = THREE.MathUtils.lerp(from, to, climbed);
+  });
 
-    const travel = Math.max(rect.height - window.innerHeight, 1);
-    const target = THREE.MathUtils.clamp(-rect.top / travel, 0, 1);
-    progress.current = THREE.MathUtils.damp(
-      progress.current,
-      target,
-      // Follows the scroll closely
-      16,
-      Math.min(delta, 0.1),
-    );
-
-    const p = progress.current;
-    const fall = reducedMotion ? 0 : THREE.MathUtils.smoothstep(p, 0, 1);
-    worldRef.current.position.y = 2.5 * fall;
-
-    const opacity = THREE.MathUtils.smoothstep(p, 0.55, 1);
-    if (whiteoutRef.current)
-      whiteoutRef.current.style.opacity = String(opacity);
-    coveredRef.current = opacity > 0.999;
-  }, -2);
-
-  return null;
+  return (
+    <group ref={ref} position={[0, from, z]}>
+      {children}
+    </group>
+  );
 }
 
-// Moves the camera with the pointer for parallax, keeping the z = 0 plane fixed
-function CameraRig() {
+// Follows the pointer, shared so the cameras of both layers move together
+const pan = new THREE.Vector2();
+
+// Springs `pan` towards the pointer
+function PanSpring() {
   const reducedMotion = useReducedMotion();
   const pointer = usePointer();
-  const eased = useRef(new THREE.Vector2());
   const velocity = useRef(new THREE.Vector2());
-  const base = useRef<THREE.Vector3 | null>(null);
 
-  // Runs before the clouds, which face this camera
-  useFrame(({ camera }, delta) => {
-    if (!(camera instanceof THREE.PerspectiveCamera)) return;
-    base.current ??= camera.position.clone();
-
+  useFrame((_, delta) => {
     // Critically damped spring. Lower stiffness feels heavier.
     // Pointer in -1 to 1 across the viewport, centred when it leaves
     const at = reducedMotion ? null : pointer.current;
     const goalX = at ? (at.x / window.innerWidth) * 2 - 1 : 0;
     const goalY = at ? 1 - (at.y / window.innerHeight) * 2 : 0;
     const step = Math.min(delta, 0.1);
-    const p = eased.current;
     const v = velocity.current;
-    v.x += ((goalX - p.x) * 2.2 ** 2 - 2 * 2.2 * v.x) * step;
-    v.y += ((goalY - p.y) * 2.2 ** 2 - 2 * 2.2 * v.y) * step;
-    p.addScaledVector(v, step);
+    v.x += ((goalX - pan.x) * 2.2 ** 2 - 2 * 2.2 * v.x) * step;
+    v.y += ((goalY - pan.y) * 2.2 ** 2 - 2 * 2.2 * v.y) * step;
+    pan.addScaledVector(v, step);
+  }, -2);
 
-    const x = p.x * 0.6;
-    const y = p.y * 0.35;
+  return null;
+}
+
+// Moves the camera by `pan` for parallax, keeping the z = 0 plane fixed
+function CameraRig() {
+  const base = useRef<THREE.Vector3 | null>(null);
+
+  // Runs before the clouds, which face this camera
+  useFrame(({ camera }) => {
+    if (!(camera instanceof THREE.PerspectiveCamera)) return;
+    base.current ??= camera.position.clone();
+
+    const x = pan.x * 0.6;
+    const y = pan.y * 0.35;
     camera.position.set(base.current.x + x, base.current.y + y, base.current.z);
     camera.updateMatrixWorld();
 
@@ -128,10 +129,127 @@ function CameraRig() {
   return null;
 }
 
-function FloatingClouds({ sunPosition }: { sunPosition: THREE.Vector2 }) {
+// The cloud bank: thin haze around three runs of cumulus
+function CloudBank({
+  cutRef,
+  openings,
+  seed = 0,
+  order,
+}: {
+  cutRef: ReturnType<typeof useCloudCut>;
+  openings?: THREE.WebGLRenderTarget;
+  // Offsets the layout, so copies don't repeat each other
+  seed?: number;
+  order?: number;
+}) {
   const { unclampedWidth, height } = useWorldBounds();
-  const cutRef = useCloudCut({ radius: 0.016 });
   const reducedMotion = useReducedMotion();
+
+  // Half-width of the cloud bank past the edges of the view
+  const bankWidth = Math.max(11, unclampedWidth / 2 + 4);
+
+  return (
+    <>
+      {/* Thin haze around the bank */}
+      <Clouds
+        cutRef={cutRef}
+        turbulence={reducedMotion ? 0 : 0.5}
+        order={order}
+      >
+        <group position-y={height * 0.1}>
+          <Cloud
+            seed={seed + 15}
+            segments={24}
+            // Deep on z for parallax
+            bounds={[bankWidth, 0.8, 2.5]}
+            volume={5}
+            speed={0.1}
+            opacity={0.3}
+            fade={10}
+            position={[0, -2.6, -1]}
+            wind={reducedMotion ? 0 : 0.06}
+          />
+        </group>
+      </Clouds>
+      <Clouds
+        cutRef={cutRef}
+        gust={reducedMotion ? 0 : 0.6}
+        turbulence={reducedMotion ? 0 : 0.5}
+        openings={openings}
+        order={order}
+        cumulus
+      >
+        <group position-y={height * 0.1}>
+          {/* Distant heads rising behind the bank */}
+          <Cloud
+            seed={seed + 21}
+            segments={9}
+            bounds={[12, 0.7, 1.5]}
+            volume={2.6}
+            speed={0.1}
+            opacity={0.6}
+            fade={3}
+            position={[0, -2.3, -1]}
+            wind={reducedMotion ? 0 : 0.06}
+            even
+          />
+          <Cloud
+            seed={seed + 600}
+            segments={26}
+            bounds={[bankWidth, 0.45, 1]}
+            volume={3.6}
+            speed={0.01}
+            fade={3}
+            position={[0, -3.5, -0.5]}
+            wind={reducedMotion ? 0 : 0.04}
+            even
+          />
+          {/* Fills the foot of the bank */}
+          <Cloud
+            seed={seed + 1000}
+            segments={22}
+            bounds={[bankWidth, 0.35, 0.8]}
+            volume={4.2}
+            speed={0.01}
+            opacity={0.95}
+            fade={3}
+            position={[0, -4.9, 0]}
+            // Slower near the ground
+            wind={reducedMotion ? 0 : 0.025}
+            even
+          />
+        </group>
+      </Clouds>
+    </>
+  );
+}
+
+// A copy of the bank that climbs from below the view
+function RisingBank({
+  seed,
+  cutRef,
+  ...climb
+}: Omit<React.ComponentProps<typeof Climb>, "children"> & {
+  seed: number;
+  cutRef: ReturnType<typeof useCloudCut>;
+}) {
+  return (
+    <Climb {...climb}>
+      <Horizon order={1} />
+      <CloudBank cutRef={cutRef} seed={seed} order={2} />
+      {/* Washes the bank out to white from just under its ridge, as the Dither
+      pass only fades the foot of the view, which the bank climbs away from */}
+      <Horizon order={3} top={0.43} fade={0.35} stop={0.4} color="#b3b3b3" />
+    </Climb>
+  );
+}
+
+function FloatingClouds({
+  sunPosition,
+  progress,
+}: ScrollProps & { sunPosition: THREE.Vector2 }) {
+  const reducedMotion = useReducedMotion();
+  const cutRef = useCloudCut({ radius: 0.016 });
 
   // Quarter-size buffer of the cut-away cloud, for the beams
   const size = useThree((state) => state.size);
@@ -143,9 +261,6 @@ function FloatingClouds({ sunPosition }: { sunPosition: THREE.Vector2 }) {
 
   const riseRef = useRef<THREE.Group>(null);
   const riseStart = useRef<number | null>(null);
-
-  // Half-width of the cloud bank past the edges of the view
-  const bankWidth = Math.max(11, unclampedWidth / 2 + 4);
 
   useFrame(({ clock }) => {
     if (!riseRef.current) return;
@@ -159,73 +274,12 @@ function FloatingClouds({ sunPosition }: { sunPosition: THREE.Vector2 }) {
 
   return (
     <>
-      <group ref={riseRef}>
-        {/* Thin haze around the bank */}
-        <Clouds cutRef={cutRef} turbulence={reducedMotion ? 0 : 0.5}>
-          <group position-y={height * 0.1}>
-            <Cloud
-              seed={15}
-              segments={24}
-              // Deep on z for parallax
-              bounds={[bankWidth, 0.8, 2.5]}
-              volume={5}
-              speed={0.1}
-              opacity={0.3}
-              fade={10}
-              position={[0, -2.6, -1]}
-              wind={reducedMotion ? 0 : 0.06}
-            />
-          </group>
-        </Clouds>
-        <Clouds
-          cutRef={cutRef}
-          gust={reducedMotion ? 0 : 0.6}
-          turbulence={reducedMotion ? 0 : 0.5}
-          openings={openings}
-          cumulus
-        >
-          <group position-y={height * 0.1}>
-            {/* Distant heads rising behind the bank */}
-            <Cloud
-              seed={21}
-              segments={9}
-              bounds={[12, 0.7, 1.5]}
-              volume={2.6}
-              speed={0.1}
-              opacity={0.6}
-              fade={3}
-              position={[0, -2.3, -1]}
-              wind={reducedMotion ? 0 : 0.06}
-              even
-            />
-            <Cloud
-              seed={47}
-              segments={26}
-              bounds={[bankWidth, 0.45, 1]}
-              volume={3.6}
-              speed={0.01}
-              fade={3}
-              position={[0, -3.5, -0.5]}
-              wind={reducedMotion ? 0 : 0.04}
-              even
-            />
-            {/* Fills the foot of the bank */}
-            <Cloud
-              seed={1}
-              segments={22}
-              bounds={[bankWidth, 0.35, 0.8]}
-              volume={4.2}
-              speed={0.01}
-              opacity={0.95}
-              fade={3}
-              position={[0, -4.9, 0]}
-              // Slower near the ground
-              wind={reducedMotion ? 0 : 0.025}
-              even
-            />
-          </group>
-        </Clouds>
-      </group>
+      <Climb progress={progress} from={0} to={6.5}>
+        <Horizon />
+        <group ref={riseRef}>
+          <CloudBank cutRef={cutRef} openings={openings} />
+        </group>
+      </Climb>
       <CloudBeams
         openings={openings.texture}
         cutRef={cutRef}
@@ -234,6 +288,15 @@ function FloatingClouds({ sunPosition }: { sunPosition: THREE.Vector2 }) {
         length={0.7}
         strength={3}
       />
+      {!reducedMotion && (
+        <RisingBank
+          progress={progress}
+          from={-6.3}
+          to={7.7}
+          seed={100}
+          cutRef={cutRef}
+        />
+      )}
     </>
   );
 }
@@ -241,30 +304,46 @@ function FloatingClouds({ sunPosition }: { sunPosition: THREE.Vector2 }) {
 // Fades the bottom of the hero to solid white under the clouds, dithered by the same pass.
 // Lights are drawn blue so the Dither pass doesn't shade them like cloud.
 // Continues below the frame.
-function Horizon() {
+function Horizon({
+  order = -1,
+  top = 0.4,
+  fade = 0.4,
+  stop = 0.55,
+  color = "gray",
+}: {
+  order?: number;
+  // Height of the top edge above the foot of the view, and of the gradient
+  // below it, as fractions of the view height
+  top?: number;
+  fade?: number;
+  // Middle stop of the gradient
+  stop?: number;
+  color?: string;
+}) {
   const { unclampedWidth, bottom, height } = useWorldBounds();
-  const horizonHeight = height * 0.4;
+  const fadeHeight = height * fade;
+  const fadeBottom = bottom + height * top - fadeHeight;
   const groundDepth = height * 3;
 
   return (
     <>
       <Plane
         args={[unclampedWidth, groundDepth]}
-        position={[0, bottom - groundDepth / 2, 0]}
-        renderOrder={-1}
+        position={[0, fadeBottom - groundDepth / 2, 0]}
+        renderOrder={order}
       >
         <meshBasicMaterial color="blue" transparent depthWrite={false} />
       </Plane>
       <Plane
-        args={[unclampedWidth, horizonHeight]}
-        position={[0, bottom + horizonHeight / 2, 0]}
-        renderOrder={-1}
+        args={[unclampedWidth, fadeHeight]}
+        position={[0, fadeBottom + fadeHeight / 2, 0]}
+        renderOrder={order}
       >
         <meshBasicMaterial color="blue" transparent depthWrite={false}>
           <GradientTexture
             attach="alphaMap"
-            stops={[0, 0.55, 1]}
-            colors={["black", "gray", "white"]}
+            stops={[0, stop, 1]}
+            colors={["black", color, "white"]}
             size={256}
           />
         </meshBasicMaterial>
@@ -293,6 +372,8 @@ function Sun({ sunPosition }: { sunPosition: THREE.Vector2 }) {
       ref={ref}
       args={[0.5, 16]}
       position={[right - paddingX, top - paddingY, 0]}
+      // Stays behind the resting bank as it climbs past
+      renderOrder={-1}
     >
       <meshBasicMaterial color="blue" transparent depthWrite={false}>
         <GradientTexture
@@ -379,36 +460,60 @@ function OnReady({ onReady }: { onReady: () => void }) {
   return null;
 }
 
-function HeroScene({
-  section,
-  onShown,
-}: {
-  // Section whose scroll drives the descent
-  section: RefObject<HTMLElement | null>;
-  onShown?: () => void;
+// The Dither pass over the clouds. Their shading lightens and softens as they
+// climb, so the puffs melt together.
+function CloudDither({
+  progress,
+  overlay,
+}: ScrollProps & { overlay: boolean }) {
+  const reducedMotion = useReducedMotion();
+  // Built here, as the wrapped <Dither> can't hand out the effect
+  const [effect] = useState(
+    () =>
+      new DitherEffect({
+        gridSize: 1,
+        pixelSizeRatio: DITHER_BLOCK,
+        grayscaleOnly: true,
+        shade: 1,
+        shadeColor: "#8f96e8",
+        shadeFloor: 0,
+        shadeContrast: 0,
+        // The overlay's dots would darken the content under them
+        shadow: overlay ? 0 : 1,
+      }),
+  );
+  useEffect(() => () => effect.dispose(), [effect]);
+
+  useFrame(() => {
+    const t = reducedMotion
+      ? 0
+      : THREE.MathUtils.smoothstep(progress.get(), 0, 0.2);
+    effect.setModelling(1 - 0.5 * t, 28 * t);
+  });
+
+  return <primitive object={effect} />;
+}
+
+// A canvas of cloud, drawn through the Dither pass and capped at MAX_FPS
+function DitheredCanvas({
+  progress,
+  paused,
+  onReady,
+  overlay = false,
+  children,
+}: ScrollProps & {
+  // Checked before each frame while the canvas is in view
+  paused: () => boolean;
+  onReady?: () => void;
+  // Drawn over the hero content, which it lets clicks through to
+  overlay?: boolean;
+  children: React.ReactNode;
 }) {
   const wrapperRef = useRef<HTMLDivElement>(null);
-  const whiteoutRef = useRef<HTMLDivElement>(null);
-  const worldRef = useRef<THREE.Group>(null);
-  const coveredRef = useRef(false);
   const composerRef = useRef<Composer>(null);
-  const sunPosition = useMemo(() => new THREE.Vector2(0.5, 1), []);
   const inView = useInView(wrapperRef);
   const [ready, setReady] = useState(false);
-  const onReady = useCallback(() => setReady(true), []);
-
-  // Pauses under the whiteout until the page scrolls back up
-  const paused = useCallback(() => {
-    if (!coveredRef.current) return false;
-    const el = section.current;
-    if (!el) return false;
-    const rect = el.getBoundingClientRect();
-    if (rect.height - window.innerHeight + rect.top > 0) {
-      coveredRef.current = false;
-      return false;
-    }
-    return true;
-  }, [section]);
+  const handleReady = useCallback(() => setReady(true), []);
 
   // Report once the fade-in has finished. If the scene was ready before its
   // first paint there's no transition to wait for.
@@ -418,14 +523,14 @@ function HeroScene({
     const frame = requestAnimationFrame(() => {
       const fades = wrapperRef.current?.getAnimations() ?? [];
       Promise.all(fades.map((fade) => fade.finished))
-        .then(() => !cancelled && onShown?.())
+        .then(() => !cancelled && onReady?.())
         .catch(() => {});
     });
     return () => {
       cancelled = true;
       cancelAnimationFrame(frame);
     };
-  }, [ready, onShown]);
+  }, [ready, onReady]);
 
   return (
     <div
@@ -433,49 +538,82 @@ function HeroScene({
       className={cn(
         "absolute inset-0 opacity-0 transition-opacity duration-1600 ease-out",
         ready && "opacity-100",
+        overlay && "pointer-events-none",
       )}
     >
       <Canvas
         frameloop="never"
         dpr={1}
         gl={{ powerPreference: "high-performance", antialias: false }}
+        // Takes the wrapper's pointer events, so an overlay can pass them on
+        style={{ pointerEvents: "inherit" }}
       >
         <FrameDriver running={inView} paused={paused} />
         <Suspense fallback={null}>
-          <DiveRig
-            section={section}
-            worldRef={worldRef}
-            whiteoutRef={whiteoutRef}
-            coveredRef={coveredRef}
-          />
-          <CameraRig />
-          <group ref={worldRef}>
-            <Horizon />
-            <FloatingClouds sunPosition={sunPosition} />
-            <Sun sunPosition={sunPosition} />
-          </group>
-          <OnReady onReady={onReady} />
+          {children}
+          <OnReady onReady={handleReady} />
         </Suspense>
         <EffectComposer ref={composerRef} multisampling={0}>
-          <Dither
-            gridSize={1}
-            pixelSizeRatio={DITHER_BLOCK}
-            grayscaleOnly
-            shade={1}
-            shadeColor="#8f96e8"
-            shadeFloor={0}
-            shadeContrast={0}
-          />
+          <CloudDither progress={progress} overlay={overlay} />
         </EffectComposer>
         <BlockResolution composerRef={composerRef} />
       </Canvas>
-      <div
-        ref={whiteoutRef}
-        aria-hidden
-        className="pointer-events-none absolute inset-0 bg-white opacity-0"
-      />
     </div>
   );
 }
 
+/** The sky behind the hero content */
+function HeroScene({
+  progress,
+  onShown,
+}: ScrollProps & { onShown?: () => void }) {
+  const sunPosition = useMemo(() => new THREE.Vector2(0.5, 1), []);
+  // The hero is white by the end of the pinned scroll
+  const paused = useCallback(() => progress.get() === 1, [progress]);
+
+  return (
+    <DitheredCanvas progress={progress} paused={paused} onReady={onShown}>
+      <PanSpring />
+      <CameraRig />
+      <FloatingClouds sunPosition={sunPosition} progress={progress} />
+      <Sun sunPosition={sunPosition} />
+    </DitheredCanvas>
+  );
+}
+
+function FrontBank({ progress }: ScrollProps) {
+  const cutRef = useCloudCut({ radius: 0.016 });
+  // Nearer than the other banks, so it's drawn over the content
+  return (
+    <RisingBank
+      progress={progress}
+      from={-6}
+      to={6.2}
+      z={1.2}
+      seed={200}
+      cutRef={cutRef}
+    />
+  );
+}
+
+/** The rising bank in front of the hero content */
+function HeroFront({ progress }: ScrollProps) {
+  const drawn = useRef(0);
+  // Idles at either end of the scroll, once a frame has been drawn there
+  const paused = useCallback(() => {
+    const p = progress.get();
+    if ((p === 0 || p === 1) && p === drawn.current) return true;
+    drawn.current = p;
+    return false;
+  }, [progress]);
+
+  return (
+    <DitheredCanvas progress={progress} paused={paused} overlay>
+      <CameraRig />
+      <FrontBank progress={progress} />
+    </DitheredCanvas>
+  );
+}
+
+export { HeroFront };
 export default HeroScene;

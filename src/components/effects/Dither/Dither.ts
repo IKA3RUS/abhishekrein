@@ -21,6 +21,11 @@ interface DitherEffectOptions {
   shadeFloor?: number;
   /** Extra tint on puffs denser than their surroundings in shaded mode */
   shadeContrast?: number;
+  /**
+   * Darkness behind the dither dots in shaded mode. 0 leaves them clear, for
+   * drawing over other content.
+   */
+  shadow?: number;
 }
 
 /**
@@ -49,6 +54,7 @@ class DitherEffect extends Effect {
     shadeColor = "#000000",
     shadeFloor = 0.25,
     shadeContrast = 3,
+    shadow = 1,
   }: DitherEffectOptions = {}) {
     // Initialize uniforms with default values
     const uniforms = new Map<
@@ -67,6 +73,8 @@ class DitherEffect extends Effect {
       ["shadeColor", new THREE.Uniform(new THREE.Color(shadeColor))],
       ["shadeFloor", new THREE.Uniform(shadeFloor)],
       ["shadeContrast", new THREE.Uniform(shadeContrast)],
+      ["shadow", new THREE.Uniform(shadow)],
+      ["soften", new THREE.Uniform(0)],
     ]);
 
     super("DitheringEffect", ditherShader, {
@@ -105,6 +113,18 @@ class DitherEffect extends Effect {
   }
 
   /**
+   * Sets how strongly cloud is modelled in shaded mode.
+   * @param shade - Strength of the tint.
+   * @param soften - Radius in px over which the density is averaged
+   */
+  setModelling(shade: number, soften: number): void {
+    const shadeUniform = this.uniforms.get("shade");
+    const softenUniform = this.uniforms.get("soften");
+    if (shadeUniform !== undefined) shadeUniform.value = shade;
+    if (softenUniform !== undefined) softenUniform.value = soften;
+  }
+
+  /**
    * Sets the grid size for the dithering pattern
    * @param size - The grid size value
    */
@@ -138,4 +158,5 @@ class DitherEffect extends Effect {
   }
 }
 
+export { DitherEffect };
 export const Dither = wrapEffect(DitherEffect);

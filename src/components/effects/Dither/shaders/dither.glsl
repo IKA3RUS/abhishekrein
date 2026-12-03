@@ -11,6 +11,8 @@ uniform float shade;
 uniform vec3 shadeColor;
 uniform float shadeFloor;
 uniform float shadeContrast;
+uniform float shadow;
+uniform float soften;
 
 /**
  * Ordered dithering matrix lookup
@@ -75,7 +77,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   if (shade > 0.0) {
     float coverage = texture2D(inputBuffer, pixelatedUV).a;
     if (getValue(coverage * 3.0, fragCoord)) {
-      outputColor = vec4(0.0, 0.0, 0.0, coverage);
+      outputColor = vec4(0.0, 0.0, 0.0, coverage * shadow);
       return;
     }
 
@@ -91,8 +93,20 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
       texture2D(inputBuffer, pixelatedUV + vec2(0.0, spread.y)).r +
       texture2D(inputBuffer, pixelatedUV - vec2(0.0, spread.y)).r
     ) / 4.0;
+    // Soften to averages the density over two rings and melting single puffs
+    // into larger forms.
+    float density = baseColor.r;
+    if (soften > 0.0) {
+      for (int i = 0; i < 8; i++) {
+        float angle = float(i) * 0.785398;
+        vec2 ray = vec2(cos(angle), sin(angle)) * soften / resolution;
+        density += texture2D(inputBuffer, pixelatedUV + ray).r;
+        density += texture2D(inputBuffer, pixelatedUV + ray * 0.5).r;
+      }
+      density /= 17.0;
+    }
     float depth = clamp(
-      smoothstep(0.1, 0.9, baseColor.r) + (baseColor.r - surroundings) * shadeContrast,
+      smoothstep(0.1, 0.9, density) + (baseColor.r - surroundings) * shadeContrast,
       0.0,
       1.0
     );
